@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer, Server as HttpServer } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { io as connectClient, Socket } from 'socket.io-client';
-import { installFakes, resetMembers, members, auth, alice, bob, PRIVATE_ROOM, PUBLIC_ROOM } from './helpers';
+import { installFakes, resetMembers, members, invites, auth, alice, bob, PRIVATE_ROOM, PUBLIC_ROOM } from './helpers';
 
 let http: HttpServer;
 let io: any;
@@ -60,6 +60,21 @@ test('non-members cannot join a private room', async () => {
   assert.deepEqual(await call(b, 'join_room', { roomId: PRIVATE_ROOM }), { success: false, error: 'NOT_A_MEMBER' });
   assert.equal(history, undefined);
   assert.ok(!members.has(`${bob.id}:${PRIVATE_ROOM}`));
+});
+
+test('a valid invite lets someone into a private room, for good', async () => {
+  invites.set(PRIVATE_ROOM, 'right-code');
+  const b = await connect(bob);
+  const denied = { success: false, error: 'NOT_A_MEMBER' };
+  for (const invite of ['wrong-code', '', null, { not: 'x' }, ['right-code']]) {
+    assert.deepEqual(await call(b, 'join_room', { roomId: PRIVATE_ROOM, invite }), denied);
+  }
+  const joined = await call(b, 'join_room', { roomId: PRIVATE_ROOM, invite: 'right-code' });
+  assert.equal(joined.success, true);
+  assert.equal(joined.data.canInvite, false);
+
+  invites.clear(); // membership no longer depends on the invite
+  assert.equal((await call(b, 'join_room', { roomId: PRIVATE_ROOM })).success, true);
 });
 
 test('existing members can join a private room', async () => {

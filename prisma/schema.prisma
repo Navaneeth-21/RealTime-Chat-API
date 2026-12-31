@@ -36,8 +36,20 @@ model Room {
 
   messages Message[]
   members  RoomMember[]
+  invite   RoomInvite?
 
   @@map("rooms")
+}
+
+// The current invite link of a private room. Resetting it replaces the code.
+model RoomInvite {
+  roomId    String   @id
+  code      String   @unique
+  createdAt DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@map("room_invites")
 }
 
 model Message {

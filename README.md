@@ -58,6 +58,7 @@ All endpoints are prefixed with `/`.
 - `GET /rooms`: Get a list of rooms the user is a member of.
 - `POST /rooms`: Create a new room.
 - `GET /rooms/:id/messages`: Get paginated message history for a room.
+- `POST /rooms/:id/invite`: Get the invite code of a private room (owner only). Send `{ "reset": true }` to replace it.
 
 ## WebSocket Events
 

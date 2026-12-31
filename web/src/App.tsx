@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Socket } from 'socket.io-client';
-import { ApiError, Room, Session, connect, listRooms, loadSession, roomIdFrom, saveSession } from './api';
+import { ApiError, Room, Session, connect, listRooms, loadSession, parseRoomLink, roomHash, saveSession } from './api';
 import { Auth } from './Auth';
 import { NO_ROOMS, Sidebar } from './Sidebar';
 import { RoomView } from './RoomView';
 import { countLabel } from './Badge';
 
-const roomInUrl = () => (location.hash.startsWith('#/room/') ? roomIdFrom(location.hash) || null : null);
+const roomInUrl = () => (location.hash.startsWith('#/room/') ? parseRoomLink(location.hash) : null);
 
 const beingRead = (id: string, activeId: string | null) => id === activeId && !document.hidden;
 
 export function App() {
   const [session, setSession] = useState(loadSession);
-  const [roomId, setRoomId] = useState(roomInUrl);
+  const [target, setTarget] = useState(roomInUrl);
 
   useEffect(() => {
-    const onHash = () => setRoomId(roomInUrl());
+    const onHash = () => setTarget(roomInUrl());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -25,11 +25,26 @@ export function App() {
     setSession(next);
   }, []);
 
-  if (!session) return <Auth onSession={change} invited={roomId !== null} />;
-  return <Chat key={session.token} session={session} roomId={roomId} onSignOut={() => change(null)} />;
+  // Once used, the invite is dropped from the address bar so that it isn't shared by accident
+  const onInviteUsed = useCallback((id: string) => {
+    history.replaceState(null, '', roomHash({ id }));
+    setTarget(roomInUrl());
+  }, []);
+
+  if (!session) return <Auth onSession={change} invited={target !== null} />;
+  return <Chat key={session.token} session={session} roomId={target?.id ?? null} invite={target?.invite}
+    onInviteUsed={onInviteUsed} onSignOut={() => change(null)} />;
 }
 
-function Chat({ session, roomId, onSignOut }: { session: Session; roomId: string | null; onSignOut: () => void }) {
+interface ChatProps {
+  session: Session;
+  roomId: string | null;
+  invite?: string;
+  onInviteUsed: (roomId: string) => void;
+  onSignOut: () => void;
+}
+
+function Chat({ session, roomId, invite, onInviteUsed, onSignOut }: ChatProps) {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(true);
   const [rooms, setRooms] = useState<Room[] | null>(null);
@@ -96,10 +111,10 @@ function Chat({ session, roomId, onSignOut }: { session: Session; roomId: string
   return (
     <div className="chat" data-room={roomId ? 'open' : 'none'}>
       <Sidebar session={session} rooms={rooms} error={roomsError} activeId={roomId} onRetry={refresh}
-        onCreated={(room) => { refresh(); location.hash = `#/room/${room.id}`; }} onSignOut={onSignOut} />
+        onCreated={(room) => { refresh(); location.hash = roomHash(room); }} onSignOut={onSignOut} />
       {roomId && socket
         ? <RoomView key={roomId} roomId={roomId} session={session} socket={socket} connected={connected}
-            unreadElsewhere={unreadElsewhere} onJoined={refresh} onRead={onRead} />
+            unreadElsewhere={unreadElsewhere} invite={invite} onInviteUsed={onInviteUsed} onJoined={refresh} onRead={onRead} />
         : <main className="no-room"><p>{rooms?.length === 0
             ? NO_ROOMS
             : 'Choose a room to pick up the conversation.'}</p></main>}

@@ -16,7 +16,7 @@ const TYPING_EXPIRES = 5000;
 const JOIN_ERRORS: Record<string, string> = {
   ROOM_NOT_FOUND: 'This room doesn’t exist. Check the link, or ask for a new one.',
   INVALID_PAYLOAD: 'This room doesn’t exist. Check the link, or ask for a new one.',
-  NOT_A_MEMBER: 'This room is private, and you’re not a member.',
+  NOT_A_MEMBER: 'This room is private. Ask its owner for an invite link.',
   RATE_LIMITED: 'You’re switching rooms too quickly. Wait a few seconds, then try again.',
 };
 
@@ -25,9 +25,21 @@ const fromServer = (m: Message, live: boolean): ThreadMessage => ({ ...m, key: m
 // The room the user is looking at now, so a late join reply knows whether to leave again
 let currentRoom: string | null = null;
 
-export function useRoom(roomId: string, session: Session, socket: Socket, onJoined: () => void) {
+interface Options {
+  roomId: string;
+  invite?: string;
+  session: Session;
+  socket: Socket;
+  onJoined: () => void;
+  onInviteUsed: (roomId: string) => void;
+}
+
+export function useRoom({ roomId, invite, session, socket, onJoined, onInviteUsed }: Options) {
   const [room, setRoom] = useState<Room | null>(null);
   const [joinError, setJoinError] = useState('');
+  const [canInvite, setCanInvite] = useState(false);
+  const currentInvite = useRef(invite);
+  currentInvite.current = invite;
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -54,23 +66,33 @@ export function useRoom(roomId: string, session: Session, socket: Socket, onJoin
 
   const join = useCallback(() => {
     setJoinError('');
-    socket.timeout(TIMEOUT).emit('join_room', { roomId }, (err: Error | null, res?: Ack<RoomState>) => {
+    const code = currentInvite.current;
+    socket.timeout(TIMEOUT).emit('join_room', { roomId, invite: code }, (err: Error | null, res?: Ack<RoomState>) => {
       if (currentRoom !== roomId) {
         if (res?.success) socket.emit('leave_room', { roomId });
         return;
       }
       if (err) { if (socket.connected) setJoinError('The room didn’t open in time. Try again.'); return; }
       if (!res?.success || !res.data) {
-        setJoinError(JOIN_ERRORS[res?.error ?? ''] ?? 'The room couldn’t be opened. Try again.');
+        setJoinError(code && res?.error === 'NOT_A_MEMBER' ? 'This invite link no longer works. Ask for a new one.'
+          : JOIN_ERRORS[res?.error ?? ''] ?? 'The room couldn’t be opened. Try again.');
         return;
       }
       setRoom(res.data.room);
+      setCanInvite(res.data.canInvite);
+      if (code) onInviteUsed(roomId);
       setOnline(res.data.online);
       know([...res.data.online, ...res.data.reads.map((r) => r.user)]);
       setReads(new Map(res.data.reads.map((r) => [r.user.id, r.messageId])));
       onJoined();
     });
-  }, [roomId, socket, know, onJoined]);
+  }, [roomId, socket, know, onJoined, onInviteUsed]);
+
+  // Turned away, then opened an invite link for the same room
+  useEffect(() => {
+    if (invite && joinError) join();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invite]);
 
   useEffect(() => {
     currentRoom = roomId;
@@ -185,8 +207,8 @@ export function useRoom(roomId: string, session: Session, socket: Socket, onJoin
   }, [messages, loadingOlder, session.token, roomId]);
 
   return useMemo(
-    () => ({ room, joinError, join, messages, hasMore, loadingOlder, loadOlder, online, reads, typing, people, send, retry, discard }),
-    [room, joinError, join, messages, hasMore, loadingOlder, loadOlder, online, reads, typing, people, send, retry, discard],
+    () => ({ room, canInvite, joinError, join, messages, hasMore, loadingOlder, loadOlder, online, reads, typing, people, send, retry, discard }),
+    [room, canInvite, joinError, join, messages, hasMore, loadingOlder, loadOlder, online, reads, typing, people, send, retry, discard],
   );
 }
 

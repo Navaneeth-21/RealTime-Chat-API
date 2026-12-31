@@ -10,6 +10,7 @@ export interface SendMessagePayload{
 
 export interface JoinRoomPayload {
     roomId: string;
+    invite?: string; // invite code, needed to enter a private room for the first time
 }
 
 export interface LeaveRoomPayload {
@@ -97,6 +98,7 @@ export interface RoomDTO {
 export interface RoomState {
     room: RoomDTO;
     online: UserDTO[];
+    canInvite: boolean; // may manage the invite link of this private room
     reads: { user: UserDTO; messageId: string }[]; // how far each member has read
 }
 

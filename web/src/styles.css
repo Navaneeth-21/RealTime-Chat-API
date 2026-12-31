@@ -129,7 +129,9 @@ input:not([type='checkbox']):focus { border-color: var(--ink); outline: none; }
 dialog { width: min(440px, calc(100vw - 2rem)); padding: 1.75rem; color: inherit; background: var(--panel); border: 0; border-radius: 20px; }
 dialog[open] { animation: arrive 0.5s var(--spring); }
 dialog::backdrop { background: rgb(10 14 50 / 0.55); }
-dialog form { display: grid; gap: 1.1rem; }
+dialog form, .dialog-body { display: grid; gap: 1.1rem; }
+.dialog-body .link { margin-right: auto; }
+.invite-status { min-height: 1.5em; }
 .dialog-actions { display: flex; justify-content: end; gap: 0.6rem; }
 
 /* Room ---------------------------------------------------------------------- */

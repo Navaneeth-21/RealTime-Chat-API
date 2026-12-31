@@ -57,6 +57,9 @@ export const registerRateLimit =
 export const createRoomRateLimit =
     httpRateLimit('create-room', { max: 20, windowSeconds: HOUR }, (req) => req.user!.id);
 
+export const inviteRateLimit =
+    httpRateLimit('invite', { max: 60, windowSeconds: HOUR }, (req) => req.user!.id);
+
 // -------------- SOCKET --------------------
 
 const SOCKET_LIMITS = new Map<string, RateLimit>([

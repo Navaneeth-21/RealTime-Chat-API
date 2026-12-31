@@ -22,7 +22,11 @@ export const bob = { id: 'bob-id', username: 'bob', email: 'bob@test.dev' };
 // "userId:roomId"
 export const members = new Set<string>();
 
+// Current invite code per room
+export const invites = new Map<string, string>();
+
 export function resetMembers(): void {
+  invites.clear();
   members.clear();
   members.add(`${alice.id}:${PRIVATE_ROOM}`);
   members.add(`${alice.id}:${PUBLIC_ROOM}`);
@@ -41,6 +45,12 @@ export function installQueryFakes(): void {
   queries.isRoomMember = async (u: string, r: string) => members.has(`${u}:${r}`);
   queries.getUserRoomIds = async (u: string) =>
     [...members].filter((m) => m.startsWith(`${u}:`)).map((m) => m.slice(u.length + 1));
+  queries.canManageInvites = async (u: string, r: string) => u === alice.id && members.has(`${u}:${r}`);
+  queries.isValidInvite = async (r: string, code: string) => invites.get(r) === code;
+  queries.getInviteCode = async (r: string, reset: boolean) => {
+    if (reset || !invites.has(r)) invites.set(r, `code-${Math.random()}`);
+    return invites.get(r);
+  };
   queries.joinRoom = async (u: string, r: string) => { members.add(`${u}:${r}`); };
   queries.getRoomHistory = async () => history;
   queries.upsertReadReceipt = async () => {};

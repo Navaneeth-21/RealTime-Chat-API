@@ -1,7 +1,8 @@
 import { KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Socket } from 'socket.io-client';
-import { Session, colourOf, roomLink } from './api';
+import { Session, colourOf, copyText, roomLink } from './api';
 import { Badge } from './Badge';
+import { Invite } from './Invite';
 import { ThreadMessage, useRoom } from './useRoom';
 import { ThreadString } from './string';
 
@@ -21,12 +22,14 @@ interface Props {
   socket: Socket;
   connected: boolean;
   unreadElsewhere: number;
+  invite?: string;
+  onInviteUsed: (roomId: string) => void;
   onJoined: () => void;
   onRead: (roomId: string) => void;
 }
 
-export function RoomView({ roomId, session, socket, connected, unreadElsewhere, onJoined, onRead }: Props) {
-  const thread = useRoom(roomId, session, socket, onJoined);
+export function RoomView({ roomId, session, socket, connected, unreadElsewhere, invite, onInviteUsed, onJoined, onRead }: Props) {
+  const thread = useRoom({ roomId, invite, session, socket, onJoined, onInviteUsed });
   const { room, joinError, messages, online, reads, typing, people } = thread;
   const me = session.user;
 
@@ -111,8 +114,7 @@ export function RoomView({ roomId, session, socket, connected, unreadElsewhere, 
   }
 
   async function copyLink() {
-    try { await navigator.clipboard.writeText(roomLink(roomId)); }
-    catch { window.prompt('Copy this link', roomLink(roomId)); return; }
+    if (!(await copyText(roomLink({ id: roomId })))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -165,6 +167,7 @@ export function RoomView({ roomId, session, socket, connected, unreadElsewhere, 
           {others.length > 5 && <li className="more">+{others.length - 5}</li>}
         </ul>
         {room && !room.isPrivate && <button className="secondary" onClick={copyLink}>{copied ? 'Link copied' : 'Copy link'}</button>}
+        {thread.canInvite && <Invite token={session.token} roomId={roomId} />}
       </header>
 
       <div className="thread">
@@ -182,8 +185,9 @@ export function RoomView({ roomId, session, socket, connected, unreadElsewhere, 
                 readers={readers.get(message.id)} onRetry={thread.retry} onDiscard={thread.discard} />
             ))}
             {room && messages.length === 0 && (
-              <p className="empty">{room.isPrivate ? 'Nothing here yet. This room is just for you.'
-                : 'Nobody has said anything yet. Send the first message, or copy the link to bring people in.'}</p>
+              <p className="empty">{!room.isPrivate ? 'Nobody has said anything yet. Send the first message, or copy the link to bring people in.'
+                : thread.canInvite ? 'Nobody has said anything yet. Send the first message, or invite people in.'
+                : 'Nobody has said anything yet. Send the first message.'}</p>
             )}
           </div>
         </div>

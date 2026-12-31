@@ -66,6 +66,27 @@ test('members can read room history', async () => {
   assert.equal(((await res.json()) as any).messages.length, 1);
 });
 
+test('only the owner of a private room can get and reset its invite', async () => {
+  const invite = async (room: string, user: typeof alice, body = {}) => {
+    const res = await fetch(`${base}/rooms/${room}/invite`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.generateToken(user)}` },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  const first = await invite(PRIVATE_ROOM, alice);
+  assert.equal(first.status, 200);
+  assert.ok(first.body.code);
+  assert.equal((await invite(PRIVATE_ROOM, alice)).body.code, first.body.code);
+  assert.notEqual((await invite(PRIVATE_ROOM, alice, { reset: true })).body.code, first.body.code);
+
+  const denied = await invite(PRIVATE_ROOM, bob, { reset: true });
+  assert.equal(denied.status, 403);
+  assert.ok(!('code' in denied.body));
+  assert.equal((await invite(PUBLIC_ROOM, alice)).status, 400);
+});
+
 test('without JWT_SECRET, tokens signed with the old fallback are rejected', async () => {
   const saved = process.env.JWT_SECRET;
   delete process.env.JWT_SECRET;

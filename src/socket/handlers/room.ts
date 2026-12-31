@@ -30,6 +30,8 @@ import {
 import {
     getRoomById,
     isRoomMember,
+    isValidInvite,
+    canManageInvites,
     getUsersByIds,
     getReadPositions,
     getUserRoomIds,
@@ -76,9 +78,12 @@ export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
                 return reply({ success: false, error: SocketErrorCode.ROOM_NOT_FOUND });
             }
 
-            // Private rooms: only existing members may enter
+            // Private rooms: only members and people with a valid invite may enter
             if (room.isPrivate && !(await isRoomMember(user.id, roomId))) {
-                return reply({ success: false, error: SocketErrorCode.NOT_A_MEMBER });
+                const invite: unknown = payload.invite;
+                if (typeof invite !== 'string' || !(await isValidInvite(roomId, invite))) {
+                    return reply({ success: false, error: SocketErrorCode.NOT_A_MEMBER });
+                }
             }
 
             // 2. persist membership(upsert)
@@ -93,9 +98,10 @@ export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
             // 5. Mark user as online in this room
             const presence = { roomId, userId: user.id, socketId: socket.id };
             await refreshOnlineUsers([presence]);
-            const [online, reads] = await Promise.all([
+            const [online, reads, canInvite] = await Promise.all([
                 getOnlineUsers(roomId).then(getUsersByIds),
                 getReadPositions(roomId),
+                room.isPrivate && canManageInvites(user.id, roomId),
             ]);
 
             // The client may have disconnected while we were waiting, in which case
@@ -122,7 +128,7 @@ export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
             });
 
             // 8. Ack success, with who is here and what they have read
-            reply({ success: true, data: { room, online, reads } });
+            reply({ success: true, data: { room, online, reads, canInvite } });
             logger.info(`User ${user.username} joined room ${roomId}`);
         
         } catch (err) {

@@ -2,6 +2,7 @@
 // This file contains all the database query functions using Prisma Client. 
 // It also includes type mapping to convert Prisma models into the DTOs expected by the socket events.
 
+import { randomBytes }    from 'crypto';
 import { prisma }         from './prisma';
 import { MessageDTO, UserDTO, RoomDTO, RoomState, MessageType } from '../types/socket.types';
 import { logger }         from '../utils/logger';
@@ -182,6 +183,32 @@ export async function getUserRooms(userId: string): Promise<RoomDTO[]> {
   });
   const [counts, rows] = await Promise.all([unread, memberships]);
   return rows.map((m: MembershipWithRoom) => ({ ...toRoomDTO(m.room), unread: counts.get(m.roomId) ?? 0 }));
+}
+
+// Invites ----------------------------------------------------------------------
+
+export async function canManageInvites(userId: string, roomId: string): Promise<boolean> {
+  const membership = await prisma.roomMember.findUnique({
+    where:  { userId_roomId: { userId, roomId } },
+    select: { role: true },
+  });
+  return membership?.role === 'OWNER' || membership?.role === 'ADMIN';
+}
+
+// Returns the room's invite code, creating it if needed. With reset, a new code
+// replaces the old one, which stops working.
+export async function getInviteCode(roomId: string, reset: boolean): Promise<string> {
+  const code = randomBytes(16).toString('base64url');
+  const invite = await prisma.roomInvite.upsert({
+    where:  { roomId },
+    create: { roomId, code },
+    update: reset ? { code, createdAt: new Date() } : {},
+  });
+  return invite.code;
+}
+
+export async function isValidInvite(roomId: string, code: string): Promise<boolean> {
+  return (await prisma.roomInvite.count({ where: { roomId, code } })) > 0;
 }
 
 // Read receipts ---------------------------------------------------------------- 

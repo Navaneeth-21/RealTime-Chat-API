@@ -4,7 +4,7 @@ export interface User { id: string; username: string; avatar?: string }
 export interface Session { token: string; user: User }
 export interface Room { id: string; name: string; description?: string; isPrivate: boolean; memberCount: number; unread?: number }
 export interface Message { id: string; roomId: string; content: string; createdAt: string; sender: User }
-export interface RoomState { room: Room; online: User[]; reads: { user: User; messageId: string }[] }
+export interface RoomState { room: Room; online: User[]; canInvite: boolean; reads: { user: User; messageId: string }[] }
 export type Ack<T> = { success: boolean; data?: T; error?: string };
 
 const BASE = import.meta.env.VITE_API_URL || '';
@@ -45,6 +45,8 @@ export const register = (email: string, username: string, password: string) =>
 export const listRooms = (token: string) => request<{ rooms: Room[] }>('/rooms', { token });
 export const createRoom = (token: string, body: { name: string; description?: string; isPrivate: boolean }) =>
   request<{ room: Room }>('/rooms', { token, body });
+export const inviteCode = (token: string, roomId: string, reset: boolean) =>
+  request<{ code: string }>(`/rooms/${encodeURIComponent(roomId)}/invite`, { token, body: { reset } });
 export const olderMessages = (token: string, roomId: string, cursor: string) =>
   request<{ messages: Message[]; hasMore: boolean }>(
     `/rooms/${encodeURIComponent(roomId)}/messages?cursor=${encodeURIComponent(cursor)}`, { token });
@@ -69,8 +71,24 @@ export function colourOf(userId: string): string {
   return COLOURS[hash % COLOURS.length];
 }
 
+export interface RoomRef { id: string; invite?: string }
+
 // Accepts a full room link or just the ID
-export function roomIdFrom(text: string): string {
-  return text.trim().replace(/^.*#\/room\//, '').replace(/[/?#].*$/, '');
+export function parseRoomLink(text: string): RoomRef | null {
+  const [path, query] = text.trim().replace(/^.*#\/room\//, '').split('?');
+  const id = path.replace(/[/#].*$/, '');
+  return id ? { id, invite: new URLSearchParams(query).get('invite') ?? undefined } : null;
 }
-export const roomLink = (id: string) => `${location.origin}${location.pathname}#/room/${id}`;
+export const roomHash = ({ id, invite }: RoomRef) =>
+  `#/room/${id}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`;
+export const roomLink = (room: RoomRef) => `${location.origin}${location.pathname}${roomHash(room)}`;
+
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    window.prompt('Copy this link', text);
+    return false;
+  }
+}

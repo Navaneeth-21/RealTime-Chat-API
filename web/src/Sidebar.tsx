@@ -1,6 +1,6 @@
 import { FormEvent, useRef, useState } from 'react';
 import { Badge } from './Badge';
-import { Room, Session, createRoom, roomIdFrom } from './api';
+import { Room, Session, createRoom, parseRoomLink, roomHash } from './api';
 
 export const NO_ROOMS = 'You’re not in any rooms yet. Start one, or join with a link someone sent you.';
 
@@ -43,11 +43,11 @@ export function Sidebar({ session, rooms, error, activeId, onRetry, onCreated, o
 
   function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const id = roomIdFrom(String(new FormData(event.currentTarget).get('link')));
-    if (!id) return;
+    const target = parseRoomLink(String(new FormData(event.currentTarget).get('link')));
+    if (!target) return;
     event.currentTarget.reset();
     joinDialog.current?.close();
-    location.hash = `#/room/${id}`;
+    location.hash = roomHash(target);
   }
 
   return (
@@ -78,7 +78,7 @@ export function Sidebar({ session, rooms, error, activeId, onRetry, onCreated, o
           <label>Name<input name="name" required maxLength={60} /></label>
           <label>What’s it for? (optional)<input name="description" maxLength={140} /></label>
           <label className="check"><input type="checkbox" name="private" />
-            <span>Private<small>Only you can open it. Inviting people to private rooms isn’t available yet.</small></span>
+            <span>Private<small>Only people you send an invite link to can join.</small></span>
           </label>
           {createError && <p className="error" role="alert">{createError}</p>}
           <div className="dialog-actions">

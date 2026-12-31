@@ -4,6 +4,7 @@
 // GET /rooms - list of rooms the user belongs to
 // POST /rooms - create a new room
 // GET /rooms/:id/messages - paginated message history
+// POST /rooms/:id/invite - get or reset a private room's invite code
 
 // WHY HTTP FOR HISTORY (not WebSocket):
 // HTTP is stateless and cacheable — the browser can cache paginated results.
@@ -18,13 +19,15 @@
 
 import { Router, Request, Response } from 'express';
 import { httpAuthMiddleware } from '../middleware/auth';
-import { createRoomRateLimit } from '../middleware/rateLimit';
+import { createRoomRateLimit, inviteRateLimit } from '../middleware/rateLimit';
 import { prisma } from '../db/prisma';
 import { 
     getRoomHistory, 
     getUserRooms, 
     getRoomById,
     isRoomMember,
+    canManageInvites,
+    getInviteCode,
 } from '../db/queries';
 import { getLatestMessages } from '../db/history';
 import { logger } from '../utils/logger';
@@ -94,6 +97,28 @@ router.post('/', createRoomRateLimit, async (req: Request, res: Response) => {
     return res.status(500).json({ error: 'Failed to create room' });
     }
 
+});
+
+
+// POST /rooms/:id/invite
+// Body: { reset?: boolean } - true replaces the code, so old links stop working
+router.post('/:id/invite', inviteRateLimit, async (req: Request, res: Response) => {
+  try {
+    const roomId = req.params.id;
+    if (!(await canManageInvites(req.user!.id, roomId))) {
+      return res.status(403).json({ error: 'Only the room owner can invite people' });
+    }
+
+    const room = await getRoomById(roomId);
+    if (!room?.isPrivate) {
+      return res.status(400).json({ error: 'Public rooms do not need an invite' });
+    }
+
+    return res.json({ code: await getInviteCode(roomId, req.body?.reset === true) });
+  } catch (err) {
+    logger.error('POST /rooms/:id/invite error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
 });
 
 
