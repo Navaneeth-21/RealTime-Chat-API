@@ -120,7 +120,8 @@ input:not([type='checkbox']):focus { border-color: var(--ink); outline: none; }
 .room-meta { font-size: 0.9375rem; opacity: 0.85; }
 .sidebar-actions { display: grid; gap: 0.5rem; }
 .me { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0.75rem 0; }
-.me span { overflow: hidden; text-overflow: ellipsis; }
+.me span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me .link { flex: none; }
 
 .no-room { display: grid; place-content: center; justify-items: start; gap: 1.25rem; padding: 2rem; }
 .no-room p:first-child { max-width: 22ch; font: 700 1.75rem/1.2 var(--display); font-stretch: 100%; }

@@ -146,10 +146,13 @@ export class ThreadString {
   // transforms of messages that are still animating in.
   layout(): void {
     this.sim.resize(this.canvas.clientHeight);
-    this.spine = this.scroller.querySelector<HTMLElement>('.spine')?.offsetLeft ?? 0;
+    // On wide screens the messages are centred, so they don't start at the canvas edge
+    const content = this.scroller.querySelector<HTMLElement>('.messages');
+    const inset = content?.offsetLeft ?? 0;
+    this.spine = inset + (content?.querySelector<HTMLElement>('.spine')?.offsetLeft ?? 0);
     this.ties = [...this.scroller.querySelectorAll<HTMLElement>('[data-message]')].map((row) => {
       const bubble = row.querySelector<HTMLElement>('.bubble')!;
-      const x = row.offsetLeft + bubble.offsetLeft;
+      const x = inset + row.offsetLeft + bubble.offsetLeft;
       return {
         id: row.dataset.message!,
         y: row.offsetTop + bubble.offsetTop + 22,
