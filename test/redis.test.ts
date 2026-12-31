@@ -1,4 +1,4 @@
-// History cache and presence, against a real Redis.
+// History cache, presence and rate limits, against a real Redis.
 //
 // Starts its own redis-server on a free port, so it never touches a Redis that is
 // already running. Skipped if redis-server is not installed.
@@ -9,9 +9,10 @@ import { createServer, Server as HttpServer } from 'node:http';
 import { AddressInfo, createServer as createTcpServer } from 'node:net';
 import { ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import express from 'express';
 import { io as connectClient, Socket } from 'socket.io-client';
 import {
-  installQueryFakes, resetMembers, queries, cache, redisClient, auth, alice, bob, PUBLIC_ROOM as ROOM,
+  installQueryFakes, resetMembers, queries, cache, redisClient, prismaModule, auth, alice, bob, PUBLIC_ROOM as ROOM,
 } from './helpers';
 
 const { getLatestMessages } = require('../src/db/history');
@@ -204,4 +205,92 @@ test('connections of a crashed server expire, live ones are kept by the heartbea
   await refreshPresence(io);
   now = start + cache.PRESENCE_TTL_MS + 5000;
   assert.deepEqual(await online(), [bob.id]);
+});
+
+// Rate limits -----------------------------------------------------------------
+
+async function withApi(trustProxy: number, run: (post: Post) => Promise<void>): Promise<void> {
+  prismaModule.prisma = { user: { findUnique: async () => null } };
+  const app = express();
+  app.set('trust proxy', trustProxy);
+  app.use(express.json());
+  app.use('/auth', require('../src/routes/auth').default);
+  app.use('/rooms', require('../src/routes/rooms').default);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await run((path, body, headers = {}) => fetch(base + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+    }));
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+type Post = (path: string, body: unknown, headers?: Record<string, string>) => Promise<Response>;
+
+test('login attempts are limited per IP and account', { skip }, () => withApi(1, async (post) => {
+  const login = (email: string, ip: string) =>
+    post('/auth/login', { email, password: 'guess' }, { 'X-Forwarded-For': ip });
+
+  for (let i = 0; i < 10; i++) assert.equal((await login('victim@test.dev', '1.1.1.1')).status, 401);
+  const blocked = await login(' VICTIM@test.dev', '1.1.1.1'); // same account
+  assert.equal(blocked.status, 429);
+  const wait = Number(blocked.headers.get('retry-after'));
+  assert.ok(wait > 0 && wait <= 900);
+
+  assert.equal((await login('other@test.dev', '1.1.1.1')).status, 401);
+  assert.equal((await login('victim@test.dev', '2.2.2.2')).status, 401);
+}));
+
+test('trying many accounts from one IP is limited', { skip }, () => withApi(0, async (post) => {
+  const statuses = await Promise.all(Array.from({ length: 101 }, (_, i) =>
+    post('/auth/login', { email: `user${i}@test.dev`, password: 'guess' }).then((r) => r.status)));
+  assert.equal(statuses.filter((s) => s === 429).length, 1);
+}));
+
+test('registration and room creation are limited', { skip }, () => withApi(0, async (post) => {
+  // Invalid bodies: they count too, and need no database
+  const token = { Authorization: `Bearer ${auth.generateToken(alice)}` };
+  for (const [path, max, headers] of [['/auth/register', 10, {}], ['/rooms', 20, token]] as const) {
+    for (let i = 0; i < max; i++) assert.equal((await post(path, {}, headers)).status, 400);
+    assert.equal((await post(path, {}, headers)).status, 429);
+  }
+}));
+
+test('messages are limited per user across connections, then allowed again', { skip }, async () => {
+  const [tab1, tab2, b] = [await join(alice), await join(alice), await join(bob)];
+  const say = (c: Socket): Promise<any> =>
+    c.timeout(3000).emitWithAck('send_message', { roomId: ROOM, content: 'hi' });
+
+  for (let i = 0; i < 20; i++) assert.equal((await say(i % 2 ? tab1 : tab2)).success, true);
+  assert.deepEqual(await say(tab1), { success: false, error: 'RATE_LIMITED' });
+  assert.deepEqual(await say(tab2), { success: false, error: 'RATE_LIMITED' });
+  assert.equal((await say(b)).success, true);
+
+  const ttl = await redisClient.getCacheClient().ttl(`ratelimit:send_message:${alice.id}`);
+  assert.ok(ttl > 0 && ttl <= 10, 'the window must expire');
+  await redisClient.getCacheClient().del(`ratelimit:send_message:${alice.id}`);
+  assert.equal((await say(tab1)).success, true);
+});
+
+test('typing floods are dropped and reported', { skip }, async () => {
+  const [a, b] = [await join(alice), await join(bob)];
+  let seen = 0;
+  b.on('user_typing', () => { seen++; });
+  const error = new Promise<any>((r) => a.once('error' as any, r));
+  for (let i = 0; i < 40; i++) a.emit('typing', { roomId: ROOM, isTyping: true });
+  assert.equal((await error).code, 'RATE_LIMITED');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(seen, 30);
+});
+
+test('requests are allowed while Redis is unavailable', { skip }, async (t) => {
+  t.mock.method(redisClient, 'getCacheClient', () => ({ isReady: false }));
+  await withApi(0, async (post) => {
+    for (let i = 0; i < 12; i++) {
+      assert.equal((await post('/auth/login', { email: 'a@test.dev', password: 'x' })).status, 401);
+    }
+  });
 });

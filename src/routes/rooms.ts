@@ -18,6 +18,7 @@
 
 import { Router, Request, Response } from 'express';
 import { httpAuthMiddleware } from '../middleware/auth';
+import { createRoomRateLimit } from '../middleware/rateLimit';
 import { prisma } from '../db/prisma';
 import { 
     getRoomHistory, 
@@ -53,7 +54,7 @@ router.get('/', async (req: Request, res: Response) => {
  * POST /rooms
  * Create a new chat room and creator gets OWNER role.
  */
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', createRoomRateLimit, async (req: Request, res: Response) => {
   try {
     const { name, description, isPrivate } = req.body as { 
         name?: string; 

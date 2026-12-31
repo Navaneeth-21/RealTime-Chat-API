@@ -8,13 +8,14 @@ import { Router, Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { prisma } from "../db/prisma";
 import { generateToken } from "../middleware/auth";
+import { loginRateLimit, registerRateLimit } from "../middleware/rateLimit";
 import { logger } from "../utils/logger";
 
 const router = Router();
 
 // POST - /auth/register ----------------------------------------------------------------------------
 
-router.post("/register", async (req: Request, res: Response) => {
+router.post("/register", registerRateLimit, async (req: Request, res: Response) => {
     try {
         const { email, username, password} = req.body as {
             email?: string;
@@ -85,7 +86,7 @@ router.post("/register", async (req: Request, res: Response) => {
 
 // POST /auth/login --------------------------------------------------------------------
 
-router.post('/login', async (req: Request, res: Response) => {
+router.post('/login', loginRateLimit, async (req: Request, res: Response) => {
 
     try {
         const {email, password} = req.body as {

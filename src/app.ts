@@ -36,6 +36,10 @@ async function boostrap(): Promise<void> {
     // 2. Express app -------------------------------------
     const app = express();
 
+    // How many proxies sit in front of the app. Without it, req.ip is the proxy's
+    // address; set too high, clients can fake their IP.
+    app.set('trust proxy', parseInt(process.env.TRUST_PROXY || '0', 10) || 0);
+
     app.use(cors({
         origin: process.env.CLIENT_URL || '*',
         methods: ['GET', 'POST'],

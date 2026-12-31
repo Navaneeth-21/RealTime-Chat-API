@@ -142,6 +142,7 @@ The following environment variables are required:
 - `CLIENT_URL`: The URL of the client application for CORS.
 - `MAX_CACHE_MESSAGES`: The maximum number of messages to cache in Redis.
 - `TTL_SECONDS`: The time-to-live for cached messages in Redis.
+- `TRUST_PROXY`: The number of reverse proxies in front of the app (default 0). Needed for per-IP rate limits when deployed behind a proxy, e.g. on Render. If it is missing, the server logs a warning with the value to use.
 
 
 

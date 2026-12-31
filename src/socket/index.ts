@@ -12,6 +12,7 @@ import {
 } from '../types/socket.types';
 
 import { socketAuthMiddleware } from "../middleware/auth";
+import { applySocketRateLimit } from "../middleware/rateLimit";
 import { registerMessageHandlers } from "./handlers/message";
 import { registerRoomHandlers, handleDisconnect, refreshPresence } from "./handlers/room";
 import { registerPresenceHandlers } from "./handlers/presence";
@@ -79,6 +80,7 @@ export function initSocketServer(
         }
 
         // ----------------- REGISTER HANDLERS -----------------
+        if (user) applySocketRateLimit(socket);
         registerMessageHandlers(socket);
         registerRoomHandlers(socket, io);
         registerPresenceHandlers(socket);
