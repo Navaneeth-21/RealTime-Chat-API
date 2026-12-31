@@ -1,20 +1,25 @@
 // test-multiuser.ts
 // This test file involves multiple users connecting to the server, joining the same room, and sending messages to test the multi-user functionality and Redis pub/sub integration.
 
+import "dotenv/config";
 import axios from "axios";
 import { io, Socket } from "socket.io-client";
 
-const SERVER_URL = "https://realtime-chat-api-7vkn.onrender.com";
-const ROOM_ID = "replace with actual room id";
-// Make sure the room exists in you db
+// Settings come from .env, so that no passwords end up in git:
+//   TEST_SERVER_URL  the API to test (default http://localhost:3000)
+//   TEST_ROOM_ID     a public room that exists in your database
+//   TEST_USERS       registered users, as email:password,email:password
+const SERVER_URL = process.env.TEST_SERVER_URL || "http://localhost:3000";
+const ROOM_ID = process.env.TEST_ROOM_ID || "";
+const USERS = (process.env.TEST_USERS || "").split(",").filter(Boolean).map((entry) => {
+  const [email, ...password] = entry.trim().split(":");
+  return { email, password: password.join(":") };
+});
 
-// Define your test users here
-const USERS = [
-  { email: "alice@example.com", password: "password123" },
-  { email: "new@example.com", password: "password123" },
-  { email: "testuser@example.com", password: "password123" },
-  // Add registered users from your DB
-];
+if (!ROOM_ID || USERS.length < 2) {
+  console.error("Set TEST_ROOM_ID and at least two TEST_USERS in .env. See .env.example.");
+  process.exit(1);
+}
 
 // Helper to acquire JWT token for a user
 async function getToken(user: { email: string; password: string }) {

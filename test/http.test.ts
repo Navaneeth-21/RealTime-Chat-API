@@ -18,6 +18,7 @@ before(async () => {
   prismaModule.prisma = {
     user: {
       findFirst: async () => null,
+      findUnique: async () => null,
       create: async ({ data, select }: any) => {
         const row: any = { id: 'new-id', avatar: null, ...data };
         return Object.fromEntries(Object.keys(select).filter((k) => select[k]).map((k) => [k, row[k]]));
@@ -50,6 +51,20 @@ test('register does not return the password or its hash', async () => {
   assert.equal(body.user.username, 'newuser');
   assert.ok(body.token);
   assert.ok(!('password' in body.user));
+});
+
+test('login with an unknown email does the same bcrypt work as a wrong password', async (t) => {
+  const bcrypt = require('bcryptjs');
+  const compare = t.mock.method(bcrypt, 'compare');
+  const res = await fetch(`${base}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'unknown@test.dev', password: 'password123' }),
+  });
+  assert.equal(res.status, 401);
+  const hash = compare.mock.calls[0].arguments[1];
+  assert.equal(hash.length, 60); // bcrypt returns early for anything else
+  assert.equal(bcrypt.getRounds(hash), 10);
 });
 
 test('non-members cannot read room history', async () => {

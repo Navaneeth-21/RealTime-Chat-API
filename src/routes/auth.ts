@@ -13,6 +13,11 @@ import { logger } from "../utils/logger";
 
 const router = Router();
 
+// A real cost-10 hash of a discarded random password. Compared against when the
+// email is unknown, so that login takes equally long whether or not it exists.
+// It must be a valid hash with the same cost, or bcrypt returns early.
+const DUMMY_HASH = '$2a$10$hv1ESfDi3BWxF7JJ1.gwcebjTa9gvReOukUP5Tin4qdPbAuKJjiLy';
+
 // POST - /auth/register ----------------------------------------------------------------------------
 
 router.post("/register", registerRateLimit, async (req: Request, res: Response) => {
@@ -103,11 +108,7 @@ router.post('/login', loginRateLimit, async (req: Request, res: Response) => {
             where : {email: email.toLowerCase().trim()},
         });
 
-        // constant time comparison - run bcrypt if user not found also
-        // so the response time will be identical whether email exists or not
-
-        const DUMMY = '$2a$10$vnioesvjosejpkvr['
-        const valid = user ? (await bcrypt.compare(password, user.password)) : (await bcrypt.compare(password, DUMMY), false);
+        const valid = await bcrypt.compare(password, user?.password ?? DUMMY_HASH);
 
         if(!user || !valid) {
             return res.status(401).json({error: 'Invalid credentials'});

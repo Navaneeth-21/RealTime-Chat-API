@@ -10,6 +10,9 @@ datasource db {
   provider = "postgresql"
 }
 
+// Every new table needs ENABLE ROW LEVEL SECURITY in its migration. Otherwise
+// Supabase's Data API can expose it. See the enable_row_level_security migration.
+
 model User {
   id        String   @id @default(uuid())
   email     String   @unique

@@ -113,9 +113,9 @@ The database schema is defined in `prisma/schema.prisma` and includes the follow
     ```bash
     npx prisma generate
     ```
-5. Testing (NOTE: Replace the urls with the actual ones)
+5. Testing (set the `TEST_` variables from `.env.example` in your `.env` first)
     ```bash
-    ts-node src/test-multiuser.ts
+    npx ts-node test-multiuser.ts
    ```
 
 ### Running the App
