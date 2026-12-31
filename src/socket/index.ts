@@ -13,9 +13,10 @@ import {
 
 import { socketAuthMiddleware } from "../middleware/auth";
 import { registerMessageHandlers } from "./handlers/message";
-import { registerRoomHandlers, handleDisconnect } from "./handlers/room";
+import { registerRoomHandlers, handleDisconnect, refreshPresence } from "./handlers/room";
 import { registerPresenceHandlers } from "./handlers/presence";
 import { initSubscriber } from "../redis/pubsub";
+import { PRESENCE_HEARTBEAT_MS } from "../redis/cache";
 import { logger } from "../utils/logger";
 
 export function initSocketServer(
@@ -83,7 +84,8 @@ export function initSocketServer(
         registerPresenceHandlers(socket);
 
         // ---------------- DISCONNECT -----------------
-        socket.on('disconnect', (reason) => {
+        // 'disconnecting' fires while socket.rooms is still populated
+        socket.on('disconnecting', (reason) => {
             logger.info(`🔌 Socket disconnected: ${user?.username || "unknown"} - ${reason}`);
 
             handleDisconnect(socket, io).catch(err =>
@@ -102,6 +104,9 @@ export function initSocketServer(
             });
         });
     });
+
+    // --------------- PRESENCE HEARTBEAT ---------------
+    setInterval(() => refreshPresence(io), PRESENCE_HEARTBEAT_MS).unref();
 
     // ----------------- REDIS -----------------
     initSubscriber(io).catch(err => {

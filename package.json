@@ -7,7 +7,7 @@
     "dev": "ts-node src/app.ts",
     "build": "tsc",
     "start": "ts-node src/app.ts",
-    "test": "node -r ts-node/register/transpile-only --test test/http.test.ts test/socket.test.ts",
+    "test": "node -r ts-node/register/transpile-only --test test/http.test.ts test/socket.test.ts test/redis.test.ts",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
     "db:studio": "prisma studio"

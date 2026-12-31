@@ -30,7 +30,8 @@ export function resetMembers(): void {
 
 const history = [{ id: 'm1', content: 'secret history' }];
 
-export function installFakes(): void {
+// Tests in redis.test.ts use these with a real Redis
+export function installQueryFakes(): void {
   resetMembers();
 
   queries.getRoomById = async (id: string) =>
@@ -47,10 +48,16 @@ export function installFakes(): void {
     sender: { id: senderId, username: senderId },
   });
 
-  cache.getRecentMessages = async () => [];
+}
+
+export function installFakes(): void {
+  installQueryFakes();
+
+  cache.getCachedHistory = async () => null;
+  cache.getHistoryVersion = async () => undefined;
   cache.cacheMessage = async () => {};
-  cache.addOnlineUser = async () => {};
-  cache.removeOnlineUser = async () => {};
+  cache.refreshOnlineUsers = async () => {};
+  cache.removeOnlineUser = async () => false;
 
   // In-memory pub/sub with Redis semantics: subscribe() matches the exact
   // channel name, pSubscribe() treats it as a glob pattern.

@@ -25,7 +25,7 @@ import {
     getRoomById,
     isRoomMember,
 } from '../db/queries';
-import { getRecentMessages } from '../redis/cache';
+import { getLatestMessages } from '../db/history';
 import { logger } from '../utils/logger';
 
 const router = Router();
@@ -107,7 +107,8 @@ router.post('/', async (req: Request, res: Response) => {
 router.get('/:id/messages', async (req: Request, res: Response) => {
   try {
     const roomId = req.params.id;
-    const limit  = Math.min(parseInt(req.query.limit as string || '50', 10), 100);
+    const requested = parseInt(req.query.limit as string, 10);
+    const limit  = requested > 0 ? Math.min(requested, 100) : 50;
     const cursor = req.query.cursor as string | undefined;
  
     // Verify room exists
@@ -122,14 +123,8 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
     let messages;
  
     if (!cursor) {
-      // First load: Redis cache (fast O(1) read)
-      messages = await getRecentMessages(roomId);
- 
-      // Cache miss — fall back to DB and warm the cache implicitly
-      // (next cacheMessage call will populate it)
-      if (!messages.length) {
-        messages = await getRoomHistory(roomId, limit);
-      }
+      // First load: Redis cache, falling back to the DB
+      messages = await getLatestMessages(roomId, limit);
     } else {
       // Pagination: bypass cache, go straight to DB with cursor
       messages = await getRoomHistory(roomId, limit, cursor);
