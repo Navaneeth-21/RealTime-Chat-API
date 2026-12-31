@@ -22,7 +22,10 @@ type ChatSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<stri
 export function registerPresenceHandlers(socket: ChatSocket): void {
 
     // Typing -------------------------------------------------------
-    socket.on('typing', ({ roomId, isTyping }) => {
+    socket.on('typing', (payload) => {
+        const roomId: unknown = payload?.roomId;
+        if (typeof roomId !== 'string' || !roomId) return;
+        const isTyping = payload.isTyping === true;
         const user = socket.data.user;
 
         socket.to(roomId).emit('user_typing', {
@@ -34,8 +37,12 @@ export function registerPresenceHandlers(socket: ChatSocket): void {
     });
 
     // Mark as read
-    socket.on('mark_as_read', async ({ roomId, messageId}) => {
+    socket.on('mark_as_read', async (payload) => {
         try {
+            const roomId: unknown = payload?.roomId;
+            const messageId: unknown = payload?.messageId;
+            if (typeof roomId !== 'string' || typeof messageId !== 'string') return;
+
             const user = socket.data.user;
 
             // Verify membership

@@ -28,6 +28,15 @@ declare global {
   }
 }
 
+// There is deliberately no fallback: a known default would let anyone forge tokens.
+export function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret?.trim()) {
+    throw new Error('JWT_SECRET environment variable is not set');
+  }
+  return secret;
+}
+
 // -------------- HTTP AUTH MIDDLEWARE --------------------
 export function httpAuthMiddleware(
   req: Request,
@@ -45,7 +54,7 @@ export function httpAuthMiddleware(
 
     const payload = jwt.verify(
       token,
-      process.env.JWT_SECRET || 'fallback-secret'
+      getJwtSecret()
     ) as JWTPayload;
 
     req.user = payload;
@@ -64,28 +73,20 @@ export function socketAuthMiddleware(
   try {
     let token: string | undefined;
 
-    // Detailed debug logging
-    logger.info('*** SOCKET HANDSHAKE DEBUG *****');
-    logger.info(`Socket ID: ${socket.id}`);
-    logger.info(`Auth object: ${JSON.stringify(socket.handshake.auth)}`);
-    logger.info(`Headers.authorization: ${socket.handshake.headers.authorization}`);
-    logger.info(`Query.token: ${socket.handshake.query.token}`);
+    // Never log the token, handshake headers or JWT secret here.
 
     // 1. From auth object
     if (socket.handshake.auth?.token) {
       token = socket.handshake.auth.token as string;
-      logger.info('Token found in socket.handshake.auth.token');
     }
     // 2. From Authorization header
     else if (socket.handshake.headers.authorization) {
       const header = socket.handshake.headers.authorization as string;
       token = header.startsWith('Bearer ') ? header.slice(7) : header;
-      logger.info('Token found in headers.authorization');
     }
     // 3. From query parameter 
     else if (socket.handshake.query.token) {
       token = socket.handshake.query.token as string;
-      logger.info('Token found in query.token');
     }
 
     if (!token) {
@@ -95,12 +96,11 @@ export function socketAuthMiddleware(
 
     // Clean Bearer prefix
     token = token.startsWith('Bearer ') ? token.slice(7) : token;
-    logger.info(`Cleaned token (first 20 chars): ${token.substring(0, 20)}...`);
 
     // Verify JWT
     const payload = jwt.verify(
       token,
-      process.env.JWT_SECRET || 'fallback-secret'
+      getJwtSecret()
     ) as JWTPayload;
 
     socket.data.user = {
@@ -110,20 +110,17 @@ export function socketAuthMiddleware(
       avatar: payload.avatar,
     };
 
-    logger.info(`SUCCESS: Socket authenticated for ${payload.username}`);
-    logger.info(`JWT_SECRET used: ${process.env.JWT_SECRET}`);
     next();
 
   } catch (err: any) {
-  logger.error(`AUTH ERROR FULL: ${JSON.stringify(err, null, 2)}`);
-  logger.error(`MESSAGE: ${err.message}`);
+  logger.warn(`Socket auth failed: ${err.message}`);
   next(new Error('Unauthorized'));
 }
 }
 
 // ---------- TOKEN GENERATOR -----------------------------------------------------------
 export function generateToken(payload: Omit<JWTPayload, 'iat' | 'exp'>): string {
-  return jwt.sign(payload, process.env.JWT_SECRET as string, { 
+  return jwt.sign(payload, getJwtSecret(), { 
     expiresIn: "7d" 
   });
 }

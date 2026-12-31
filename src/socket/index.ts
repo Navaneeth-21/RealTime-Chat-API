@@ -49,12 +49,6 @@ export function initSocketServer(
 
     if (ENABLE_AUTH) {
         io.use((socket, next) => {
-            logger.info("=== INCOMING SOCKET HANDSHAKE ===");
-            logger.info(`ID: ${socket.id}`);
-            logger.info(`Auth: ${JSON.stringify(socket.handshake.auth)}`);
-            logger.info(`Headers: ${JSON.stringify(socket.handshake.headers)}`);
-            logger.info(`Query: ${JSON.stringify(socket.handshake.query)}`);
-
             socketAuthMiddleware(socket, (err) => {
                 if (err) {
                     logger.error(`AUTH FAILED: ${err.message}`);
@@ -98,12 +92,13 @@ export function initSocketServer(
         });
 
         // ---------------- SOCKET ERROR -----------------
-        socket.on('error', (err) => {
+        // Clients can emit 'error' themselves, so err may be undefined
+        socket.on('error', (err?: Error) => {
             logger.error('Socket runtime error:', err);
 
             socket.emit('error', {
                 code: 'INTERNAL_ERROR',
-                message: err.message || 'Unknown error',
+                message: err?.message || 'Unknown error',
             });
         });
     });

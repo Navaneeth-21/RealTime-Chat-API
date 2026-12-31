@@ -84,6 +84,7 @@ export interface RoomDTO {
     id: string;
     name: string;
     description?: string;
+    isPrivate: boolean;
     memberCount: number;
     lastMessage?: MessageDTO;
 }
@@ -156,6 +157,7 @@ export enum SocketErrorCode {
     NOT_A_MEMBER = 'NOT_A_MEMBER',
     MESSAGE_TOO_LONG = 'MESSAGE_TOO_LONG',
     RATE_LIMITED = 'RATE_LIMITED',
+    INVALID_PAYLOAD = 'INVALID_PAYLOAD',
     INTERNAL_ERROR = 'INTERNAL_ERROR',
 }
 

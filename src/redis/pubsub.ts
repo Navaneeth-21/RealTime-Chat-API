@@ -55,7 +55,9 @@ export async function initSubscriber(
 ): Promise<void> {
     const sub = getSubscriber();
 
-    await sub.subscribe(`${CHANNEL_PREFIX}:*`, (message, channel) => {
+    // The channel is a glob pattern, so this must be pSubscribe: subscribe() would
+    // listen to a channel literally named "chat:*" and never receive anything.
+    await sub.pSubscribe(`${CHANNEL_PREFIX}:*`, (message, channel) => {
         try{
             const envelope = JSON.parse(message) as PubSubEnvelope;
             const {type, roomId, payload} = envelope;

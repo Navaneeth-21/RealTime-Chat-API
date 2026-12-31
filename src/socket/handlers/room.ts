@@ -28,6 +28,7 @@ import {
 } from '../../types/socket.types';
 import {
     getRoomById,
+    isRoomMember,
     joinRoom,
     leaveRoom,
     getRoomHistory,
@@ -49,14 +50,29 @@ type ChatServer = Server<ClientToServerEvents, ServerToClientEvents, Record<stri
 export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
     
     // Join Room ------------------------------------------------------------------
-    socket.on('join_room', async ({roomId}, ack) => {
+    socket.on('join_room', async (payload, ack) => {
+        // Client input is untrusted: payload and ack may both be missing
+        const reply = (res: AckResponse) => {
+            if (typeof ack === 'function') ack(res);
+        };
+
         try {
+            const roomId: unknown = payload?.roomId;
+            if (typeof roomId !== 'string' || !roomId) {
+                return reply({ success: false, error: SocketErrorCode.INVALID_PAYLOAD });
+            }
+
             const user = socket.data.user;
 
             // 1. Verify room exists
             const room = await getRoomById(roomId);
             if (!room) {
-                return ack({ success: false, error: SocketErrorCode.ROOM_NOT_FOUND });
+                return reply({ success: false, error: SocketErrorCode.ROOM_NOT_FOUND });
+            }
+
+            // Private rooms: only existing members may enter
+            if (room.isPrivate && !(await isRoomMember(user.id, roomId))) {
+                return reply({ success: false, error: SocketErrorCode.NOT_A_MEMBER });
             }
 
             // 2. persist membership(upsert)
@@ -89,18 +105,21 @@ export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
             await addOnlineUser(roomId, user.id);
 
             // 8. Ack success
-            ack({ success: true});
+            reply({ success: true});
             logger.info(`User ${user.username} joined room ${roomId}`);
         
         } catch (err) {
             logger.error('Join_room error:', err);
-            ack({ success: false, error: SocketErrorCode.INTERNAL_ERROR});
+            reply({ success: false, error: SocketErrorCode.INTERNAL_ERROR});
         }
     });
 
     // Leave Room ----------------------------------------------------------------------------
-    socket.on('leave_room', async ({roomId}) => {
+    socket.on('leave_room', async (payload) => {
         try {
+            const roomId: unknown = payload?.roomId;
+            if (typeof roomId !== 'string' || !roomId) return;
+
             const user = socket.data.user;
 
             // 1. Leave the Socket.io room

@@ -13,12 +13,16 @@ import { initSocketServer } from './socket/index';
 import { prisma } from './db/prisma';
 import authRoutes  from './routes/auth';
 import roomRoutes from './routes/rooms';
+import { getJwtSecret } from './middleware/auth';
 import { logger } from './utils/logger';
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 
 logger.info('Starting server...');
 async function boostrap(): Promise<void> {
+
+    // 0. Refuse to start without a JWT secret
+    getJwtSecret();
 
     // 1. Connect Redis-----------------------------------
     try {

@@ -54,6 +54,7 @@ function toRoomDTO(room: RoomWithCount): RoomDTO {
     id:          room.id,
     name:        room.name,
     description: room.description ?? undefined,
+    isPrivate:   room.isPrivate,
     memberCount: room._count.members,
   };
 }

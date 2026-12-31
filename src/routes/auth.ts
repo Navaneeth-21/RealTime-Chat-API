@@ -63,7 +63,6 @@ router.post("/register", async (req: Request, res: Response) => {
                 id: true,
                 email: true,
                 username: true,
-                password: true,
                 avatar: true,
             },
         });

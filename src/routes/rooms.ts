@@ -23,6 +23,7 @@ import {
     getRoomHistory, 
     getUserRooms, 
     getRoomById,
+    isRoomMember,
 } from '../db/queries';
 import { getRecentMessages } from '../redis/cache';
 import { logger } from '../utils/logger';
@@ -112,6 +113,11 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
     // Verify room exists
     const room = await getRoomById(roomId);
     if (!room) return res.status(404).json({ error: 'Room not found' });
+
+    // Only members may read a room's history
+    if (!(await isRoomMember(req.user!.id, roomId))) {
+      return res.status(403).json({ error: 'You are not a member of this room' });
+    }
  
     let messages;
  
