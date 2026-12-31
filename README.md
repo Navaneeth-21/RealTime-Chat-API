@@ -131,6 +131,20 @@ The database schema is defined in `prisma/schema.prisma` and includes the follow
   npx prisma migrate deploy
   ```
 
+### Web App
+
+The frontend is in `web/` (React, TypeScript and Vite). With the API running on port 3000:
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Vite forwards API and WebSocket traffic to the backend; set `API_URL` if it runs elsewhere.
+
+For production, set `VITE_API_URL` to the API's URL, run `npm run build` and host `web/dist` as a static site.
+
 ## Environment Variables
 
 The following environment variables are required:
