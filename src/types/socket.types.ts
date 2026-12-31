@@ -31,7 +31,7 @@ export interface MarkAsReadPayload {
 
 export interface ClientToServerEvents {
     send_message: (payload: SendMessagePayload, ack: (res: AckResponse<MessageDTO>) => void) => void;
-    join_room: (payload: JoinRoomPayload, ack: (res: AckResponse) => void) => void;
+    join_room: (payload: JoinRoomPayload, ack: (res: AckResponse<RoomState>) => void) => void;
     leave_room: (payload: LeaveRoomPayload) => void;
     typing: (payload: TypingPayload) => void;
     mark_as_read: (payload: MarkAsReadPayload) => void;
@@ -49,6 +49,8 @@ export interface ServerToClientEvents {
     message_read: (event: ReadReceiptEvent) => void;
     error: (error: SocketError) => void;
     room_history: (messages: MessageDTO[]) => void;
+    activity_ready: () => void; // room_activity will be sent from now on
+    room_activity: (event: RoomActivityEvent) => void;
 }
 
 
@@ -87,6 +89,15 @@ export interface RoomDTO {
     isPrivate: boolean;
     memberCount: number;
     lastMessage?: MessageDTO;
+    unread?: number; // for the requesting user, at most 100
+}
+
+
+// Returned to a client when it joins a room
+export interface RoomState {
+    room: RoomDTO;
+    online: UserDTO[];
+    reads: { user: UserDTO; messageId: string }[]; // how far each member has read
 }
 
 
@@ -96,6 +107,12 @@ export interface UserRoomEvent {
     roomId: string;
     user: UserDTO;
     timestamp: string; 
+}
+
+// A new message in any room the user is a member of, open or not
+export interface RoomActivityEvent {
+    roomId: string;
+    senderId: string;
 }
 
 export interface TypingEvent {

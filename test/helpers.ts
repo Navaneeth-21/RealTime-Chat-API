@@ -39,9 +39,14 @@ export function installQueryFakes(): void {
       ? { id, name: id, isPrivate: id === PRIVATE_ROOM, memberCount: 1 }
       : null;
   queries.isRoomMember = async (u: string, r: string) => members.has(`${u}:${r}`);
+  queries.getUserRoomIds = async (u: string) =>
+    [...members].filter((m) => m.startsWith(`${u}:`)).map((m) => m.slice(u.length + 1));
   queries.joinRoom = async (u: string, r: string) => { members.add(`${u}:${r}`); };
   queries.getRoomHistory = async () => history;
   queries.upsertReadReceipt = async () => {};
+  queries.getUsersByIds = async (ids: string[]) =>
+    [alice, bob].filter((u) => ids.includes(u.id)).map(({ id, username }) => ({ id, username }));
+  queries.getReadPositions = async () => [{ user: { id: bob.id, username: bob.username }, messageId: 'm1' }];
   queries.persistMessage = async (senderId: string, roomId: string, content: string, type: string) => ({
     id: 'new-message', roomId, content, type,
     createdAt: new Date().toISOString(),
@@ -57,6 +62,7 @@ export function installFakes(): void {
   cache.getHistoryVersion = async () => undefined;
   cache.cacheMessage = async () => {};
   cache.refreshOnlineUsers = async () => {};
+  cache.getOnlineUsers = async () => [];
   cache.removeOnlineUser = async () => false;
 
   // In-memory pub/sub with Redis semantics: subscribe() matches the exact

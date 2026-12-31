@@ -14,7 +14,7 @@ import {
 import { socketAuthMiddleware } from "../middleware/auth";
 import { applySocketRateLimit } from "../middleware/rateLimit";
 import { registerMessageHandlers } from "./handlers/message";
-import { registerRoomHandlers, handleDisconnect, refreshPresence } from "./handlers/room";
+import { registerRoomHandlers, handleDisconnect, refreshPresence, subscribeToActivity } from "./handlers/room";
 import { registerPresenceHandlers } from "./handlers/presence";
 import { initSubscriber } from "../redis/pubsub";
 import { PRESENCE_HEARTBEAT_MS } from "../redis/cache";
@@ -84,6 +84,12 @@ export function initSocketServer(
         registerMessageHandlers(socket);
         registerRoomHandlers(socket, io);
         registerPresenceHandlers(socket);
+
+        if (user) {
+            subscribeToActivity(socket).catch(err =>
+                logger.error('Failed to subscribe to room activity:', err)
+            );
+        }
 
         // ---------------- DISCONNECT -----------------
         // 'disconnecting' fires while socket.rooms is still populated

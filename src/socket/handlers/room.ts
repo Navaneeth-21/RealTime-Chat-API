@@ -24,11 +24,15 @@ import {
     ServerToClientEvents,
     SocketData,
     AckResponse,
+    RoomState,
     SocketErrorCode,
 } from '../../types/socket.types';
 import {
     getRoomById,
     isRoomMember,
+    getUsersByIds,
+    getReadPositions,
+    getUserRoomIds,
     joinRoom,
     leaveRoom,
 } from "../../db/queries";
@@ -36,8 +40,10 @@ import { getLatestMessages } from "../../db/history";
 import {
     PresenceEntry,
     refreshOnlineUsers,
+    getOnlineUsers,
     removeOnlineUser,
 } from "../../redis/cache";
+import { activityChannel, openRooms } from "../channels";
 import { logger } from "../../utils/logger";
 
 
@@ -52,7 +58,7 @@ export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
     // Join Room ------------------------------------------------------------------
     socket.on('join_room', async (payload, ack) => {
         // Client input is untrusted: payload and ack may both be missing
-        const reply = (res: AckResponse) => {
+        const reply = (res: AckResponse<RoomState>) => {
             if (typeof ack === 'function') ack(res);
         };
 
@@ -79,7 +85,7 @@ export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
             await joinRoom(user.id, roomId);
 
             // 3. socket.join(roomId)
-            await socket.join(roomId);
+            await socket.join([roomId, activityChannel(roomId)]);
 
             // 4. Load recent messages
             const history = await getLatestMessages(roomId, 50);
@@ -87,11 +93,16 @@ export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
             // 5. Mark user as online in this room
             const presence = { roomId, userId: user.id, socketId: socket.id };
             await refreshOnlineUsers([presence]);
+            const [online, reads] = await Promise.all([
+                getOnlineUsers(roomId).then(getUsersByIds),
+                getReadPositions(roomId),
+            ]);
 
             // The client may have disconnected while we were waiting, in which case
             // the disconnect cleanup has already run. Undo the join.
             if (!socket.connected) {
                 await socket.leave(roomId);
+                await socket.leave(activityChannel(roomId));
                 await removeOnlineUser(presence);
                 return;
             }
@@ -110,8 +121,8 @@ export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
                 timestamp: new Date().toISOString(),
             });
 
-            // 8. Ack success
-            reply({ success: true});
+            // 8. Ack success, with who is here and what they have read
+            reply({ success: true, data: { room, online, reads } });
             logger.info(`User ${user.username} joined room ${roomId}`);
         
         } catch (err) {
@@ -128,7 +139,7 @@ export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
 
             const user = socket.data.user;
 
-            if (!socket.rooms.has(roomId)) return;
+            if (!openRooms(socket).includes(roomId)) return;
 
             // 1. Leave the Socket.io room
             await socket.leave(roomId);
@@ -157,6 +168,15 @@ export function registerRoomHandlers(socket: ChatSocket, io: ChatServer): void {
 }
 
 
+// Subscribes a new connection to activity in all of its user's rooms
+export async function subscribeToActivity(socket: ChatSocket): Promise<void> {
+    const roomIds = await getUserRoomIds(socket.data.user.id);
+    if (!socket.connected) return;
+    await socket.join(roomIds.map(activityChannel));
+    socket.emit('activity_ready');
+}
+
+
 // Extends the online status of every connection on this server.
 // Called on a timer: connections that stop being refreshed expire.
 export async function refreshPresence(io: ChatServer): Promise<void> {
@@ -164,8 +184,8 @@ export async function refreshPresence(io: ChatServer): Promise<void> {
     for (const socket of io.sockets.sockets.values()) {
         const user = socket.data.user;
         if (!user) continue;
-        for (const roomId of socket.rooms) {
-            if (roomId !== socket.id) entries.push({ roomId, userId: user.id, socketId: socket.id });
+        for (const roomId of openRooms(socket)) {
+            entries.push({ roomId, userId: user.id, socketId: socket.id });
         }
     }
     await refreshOnlineUsers(entries);
@@ -184,8 +204,7 @@ export async function handleDisconnect(
  
   // socket.rooms is a Set of room IDs this socket was in.
   // Copy it before the first await, because Socket.io is about to empty it.
-  for (const roomId of [...socket.rooms]) {
-    if (roomId === socket.id) continue; // skip the socket's own room
+  for (const roomId of openRooms(socket)) {
  
     const stillOnline = await removeOnlineUser({ roomId, userId: user.id, socketId: socket.id });
     if (stillOnline) continue;

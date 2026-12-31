@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import express from 'express';
 import { io as connectClient, Socket } from 'socket.io-client';
 import {
-  installQueryFakes, resetMembers, queries, cache, redisClient, prismaModule, auth, alice, bob, PUBLIC_ROOM as ROOM,
+  installQueryFakes, resetMembers, members, queries, cache, redisClient, prismaModule, auth, alice, bob, PUBLIC_ROOM as ROOM,
 } from './helpers';
 
 const { getLatestMessages } = require('../src/db/history');
@@ -163,6 +163,15 @@ test('disconnecting marks the user offline and notifies the room', { skip }, asy
   assert.deepEqual(await online(), [bob.id]);
 });
 
+test('joining returns the room, who is online and read positions', { skip }, async () => {
+  await join(alice);
+  const b = await join(bob);
+  const { data } = await b.timeout(3000).emitWithAck('join_room', { roomId: ROOM });
+  assert.equal(data.room.id, ROOM);
+  assert.deepEqual(data.online.map((u: any) => u.username).sort(), ['alice', 'bob']);
+  assert.deepEqual(data.reads, [{ user: { id: bob.id, username: 'bob' }, messageId: 'm1' }]);
+});
+
 for (const how of ['disconnecting', 'leaving']) {
   test(`${how} in one tab keeps the user online in the other`, { skip }, async () => {
     const [tab1, tab2, b] = [await join(alice), await join(alice), await join(bob)];
@@ -205,6 +214,52 @@ test('connections of a crashed server expire, live ones are kept by the heartbea
   await refreshPresence(io);
   now = start + cache.PRESENCE_TTL_MS + 5000;
   assert.deepEqual(await online(), [bob.id]);
+});
+
+// Activity --------------------------------------------------------------------
+
+test('members hear about messages in rooms they do not have open', { skip }, async () => {
+  members.add(`${bob.id}:${ROOM}`);
+  const listen = async (user: typeof alice) => {
+    const client = connectClient(`http://127.0.0.1:${(http.address() as AddressInfo).port}`, {
+      auth: { token: auth.generateToken(user) }, transports: ['websocket'], forceNew: true, reconnection: false,
+    });
+    clients.push(client);
+    const events: unknown[] = [];
+    client.on('room_activity', (e) => events.push(e));
+    client.on('new_message', () => events.push('new_message'));
+    await new Promise<void>((r) => client.on('activity_ready', r));
+    return { client, events };
+  };
+  const b = await listen(bob);
+  const outsider = await listen({ id: 'eve-id', username: 'eve', email: 'eve@test.dev' });
+
+  const a = await join(alice);
+  const left = countLeft(a);
+  await a.timeout(3000).emitWithAck('send_message', { roomId: ROOM, content: 'hi' });
+  await until(() => b.events.length > 0, 'room_activity');
+  assert.deepEqual(b.events, [{ roomId: ROOM, senderId: alice.id }]);
+  assert.deepEqual(outsider.events, []);
+
+  // Listening is not being there
+  await refreshPresence(io);
+  assert.deepEqual(await online(), [alice.id]);
+  b.client.disconnect();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(left(), 0);
+});
+
+test('typing is only accepted in rooms the sender has open', { skip }, async () => {
+  const a = await join(alice);
+  let seen = 0;
+  a.on('user_typing', () => { seen++; });
+  const b = await join(bob);
+  b.emit('typing', { roomId: ROOM, isTyping: true });
+  await until(() => seen === 1, 'user_typing');
+  b.emit('leave_room', { roomId: ROOM });
+  for (const roomId of [ROOM, `activity:${ROOM}`]) b.emit('typing', { roomId, isTyping: true });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(seen, 1);
 });
 
 // Rate limits -----------------------------------------------------------------

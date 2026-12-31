@@ -4,6 +4,7 @@
 
 import {Server} from 'socket.io';
 import { getPublisher, getSubscriber } from './client';
+import { activityChannel } from '../socket/channels';
 import {
     ClientToServerEvents,
     ServerToClientEvents,
@@ -65,6 +66,10 @@ export async function initSubscriber(
             switch (type) {
                 case 'new_message':
                     io.to(roomId).emit('new_message', payload as MessageDTO);
+                    io.to(activityChannel(roomId)).emit('room_activity', {
+                        roomId,
+                        senderId: (payload as MessageDTO).sender.id,
+                    });
                     break;
                     
                 case 'user_joined':

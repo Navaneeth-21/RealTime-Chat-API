@@ -11,6 +11,7 @@ import {
     SocketData,
 } from '../../types/socket.types';
 import { upsertReadReceipt, isRoomMember } from "../../db/queries";
+import { openRooms } from "../channels";
 import { logger } from "../../utils/logger";
 
 
@@ -26,6 +27,7 @@ export function registerPresenceHandlers(socket: ChatSocket): void {
         const roomId: unknown = payload?.roomId;
         if (typeof roomId !== 'string' || !roomId) return;
         const isTyping = payload.isTyping === true;
+        if (!openRooms(socket).includes(roomId)) return;
         const user = socket.data.user;
 
         socket.to(roomId).emit('user_typing', {

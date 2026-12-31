@@ -3,7 +3,7 @@
 // It also includes type mapping to convert Prisma models into the DTOs expected by the socket events.
 
 import { prisma }         from './prisma';
-import { MessageDTO, UserDTO, RoomDTO, MessageType } from '../types/socket.types';
+import { MessageDTO, UserDTO, RoomDTO, RoomState, MessageType } from '../types/socket.types';
 import { logger }         from '../utils/logger';
 
 // Payload type helpers ----------------------------------------------
@@ -143,8 +143,35 @@ export async function getRoomById(roomId: string): Promise<RoomDTO | null> {
   return toRoomDTO(room);
 }
 
+export async function getUserRoomIds(userId: string): Promise<string[]> {
+  const memberships = await prisma.roomMember.findMany({ where: { userId }, select: { roomId: true } });
+  return memberships.map((m) => m.roomId);
+}
+
+// Messages from others since the user's last read message, or since they joined.
+// Stops counting at 100 per room, so a long absence stays cheap.
+async function getUnreadCounts(userId: string): Promise<Map<string, number>> {
+  const rows = await prisma.$queryRaw<{ roomId: string; unread: number }[]>`
+    SELECT rm."roomId", u.unread
+    FROM room_members rm
+    LEFT JOIN read_receipts rr ON rr."userId" = rm."userId" AND rr."roomId" = rm."roomId"
+    LEFT JOIN messages seen    ON seen.id = rr."messageId" AND seen."roomId" = rm."roomId"
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS unread FROM (
+        SELECT 1 FROM messages m
+        WHERE m."roomId" = rm."roomId"
+          AND m."createdAt" > COALESCE(seen."createdAt", rm."joinedAt")
+          AND m."senderId" <> rm."userId"
+        LIMIT 100
+      ) capped
+    ) u
+    WHERE rm."userId" = ${userId}`;
+  return new Map(rows.map((r) => [r.roomId, r.unread]));
+}
+
 export async function getUserRooms(userId: string): Promise<RoomDTO[]> {
-  const memberships = await prisma.roomMember.findMany({
+  const unread = getUnreadCounts(userId);
+  const memberships = prisma.roomMember.findMany({
     where:   { userId },
     include: {
       room: {
@@ -153,7 +180,8 @@ export async function getUserRooms(userId: string): Promise<RoomDTO[]> {
     },
     orderBy: { joinedAt: 'desc' },
   });
-  return memberships.map((m: MembershipWithRoom) => toRoomDTO(m.room));
+  const [counts, rows] = await Promise.all([unread, memberships]);
+  return rows.map((m: MembershipWithRoom) => ({ ...toRoomDTO(m.room), unread: counts.get(m.roomId) ?? 0 }));
 }
 
 // Read receipts ---------------------------------------------------------------- 
@@ -170,7 +198,28 @@ export async function upsertReadReceipt(
   });
 }
 
+export async function getReadPositions(roomId: string): Promise<RoomState['reads']> {
+  const receipts = await prisma.readReceipt.findMany({
+    where:   { roomId },
+    orderBy: { updatedAt: 'desc' },
+    take:    50,
+    select:  { messageId: true, user: { select: { id: true, username: true, avatar: true } } },
+  });
+  return receipts.map((r) => ({
+    messageId: r.messageId,
+    user: { ...r.user, avatar: r.user.avatar ?? undefined },
+  }));
+}
+
 // Users ----------------------------------------------------------------------- 
+
+export async function getUsersByIds(ids: string[]): Promise<UserDTO[]> {
+  const users = await prisma.user.findMany({
+    where:  { id: { in: ids } },
+    select: { id: true, username: true, avatar: true },
+  });
+  return users.map((u) => ({ ...u, avatar: u.avatar ?? undefined }));
+}
 
 export async function getUserById(userId: string): Promise<UserDTO | null> {
   const user = await prisma.user.findUnique({
